@@ -93,7 +93,10 @@ const Dashboard: React.FC<DashboardProps> = ({ tokens, onLogout, handleRefreshAn
         const lastSnapshotData = history.length > 0 ? history[history.length - 1].data : null;
 
         if (lastSnapshotData) {
-          const diff = compareObjects(lastSnapshotData, newCombinedOrder);
+          // A Fleet summary omits legacy task data; those omissions are not order changes.
+          const diff = newCombinedOrder.detailsUnavailable
+            ? compareObjects({ order: lastSnapshotData.order }, { order: newCombinedOrder.order })
+            : compareObjects(lastSnapshotData, newCombinedOrder);
           if (Object.keys(diff).length > 0) {
             history.push({ timestamp: Date.now(), data: newCombinedOrder });
             localStorage.setItem(historyKey, JSON.stringify(history));

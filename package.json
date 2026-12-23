@@ -6,16 +6,25 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test tests/*.test.ts",
+    "tesla:keys": "node scripts/generate-tesla-keys.mjs",
+    "tesla:register": "node --env-file=.env.local scripts/register-tesla-app.mjs"
   },
   "dependencies": {
-    "react": "^19.1.1",
-    "react-dom": "^19.1.1",
+    "@floating-ui/react": "^0.26.16",
     "lucide-react": "^0.408.0",
-    "@floating-ui/react": "^0.26.16"
+    "react": "^19.1.1",
+    "react-dom": "^19.1.1"
   },
   "devDependencies": {
+    "@types/jsdom": "^30.0.0",
     "@types/node": "^22.14.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "jsdom": "^31.3.0",
+    "tsx": "^4.20.0",
     "typescript": "~5.8.2",
     "vite": "^6.2.0"
   }

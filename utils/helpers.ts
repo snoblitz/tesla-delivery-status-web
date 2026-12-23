@@ -1,4 +1,4 @@
-import { CombinedOrder, OrderDiff } from "../types";
+import { CombinedOrder, OrderDiff, TeslaTokens } from "../types";
 
 // --- PKCE Helpers ---
 
@@ -24,27 +24,10 @@ export async function generateCodeChallenge(verifier: string): Promise<string> {
 
 // --- Token Helpers ---
 
-function decodeJwt(token: string): any {
-  try {
-    const base64Url = token.split('.')[1];
-    const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
-    const jsonPayload = decodeURIComponent(atob(base64).split('').map(function(c) {
-        return '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2);
-    }).join(''));
-    return JSON.parse(jsonPayload);
-  } catch (e) {
-    console.error("Failed to decode JWT", e);
-    return null;
-  }
-}
-
-export function isTokenValid(accessToken: string): boolean {
-    const decoded = decodeJwt(accessToken);
-    if (!decoded || !decoded.exp) {
-        return false;
-    }
-    // Check if expiry time is in the future (with a 60-second buffer)
-    return decoded.exp > (Date.now() / 1000) + 60;
+export function isTokenValid(tokens: TeslaTokens, now = Date.now()): boolean {
+    // Fleet access tokens may be opaque. Use Tesla's reported lifetime instead.
+    return typeof tokens.access_token === 'string' && tokens.access_token.length > 0
+      && Number.isFinite(tokens.expires_at) && tokens.expires_at > now + 60_000;
 }
 
 // --- Comparison Helpers ---
