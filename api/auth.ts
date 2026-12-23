@@ -1,8 +1,13 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { createPublicKey } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
 
 const TOKEN_URL = 'https://fleet-auth.prd.vn.cloud.tesla.com/oauth2/v3/token';
 const SCOPE = 'openid offline_access vehicle_device_data';
 const MAX_BODY_BYTES = 32 * 1024;
+const PUBLIC_KEY_PATH = '/.well-known/appspecific/com.tesla.3p.public-key.pem';
+const MAX_PUBLIC_KEY_BYTES = 4096;
 const FLEET_API_BASE_URLS = new Set([
   'https://fleet-api.prd.na.vn.cloud.tesla.com',
   'https://fleet-api.prd.eu.vn.cloud.tesla.com',
@@ -11,6 +16,7 @@ const FLEET_API_BASE_URLS = new Set([
 type Environment = Record<string, string | undefined>;
 type ApiRequest = IncomingMessage & { body?: unknown };
 type Fetch = typeof fetch;
+type PublicKeyLoader = () => Promise<string>;
 
 export interface TeslaConfig {
   clientId: string;
@@ -113,21 +119,114 @@ function allowFields(body: Record<string, unknown>, fields: string[]): void {
 
 function upstreamError(status: number, kind: 'tokens' | 'orders'): HttpError {
   if (status === 401) return new HttpError(401, 'login_required', 'Your Tesla session has expired. Please sign in again.');
+  if (status === 402) return new HttpError(402, 'payment_required', 'Tesla requires a billing update for this application. Check Billing and Usage in the Tesla developer dashboard.');
   if (status === 403) return new HttpError(403, 'access_denied', 'Tesla denied access. Check the application registration and granted permissions.');
   if (status === 429) return new HttpError(429, 'rate_limited', 'Tesla is receiving too many requests. Please try again later.');
+  if (status === 421) return new HttpError(421, 'incorrect_region', 'Your Tesla account belongs to a different region. Check the Fleet API region configured for this application.');
   if (kind === 'tokens' && status === 400) {
     return new HttpError(400, 'authorization_failed', 'Tesla could not complete sign-in. Start sign-in again; if it continues, check the application credentials and callback URL.');
   }
   return new HttpError(502, 'tesla_unavailable', 'Tesla could not complete the request. Please try again later.');
 }
 
-async function requestTesla(fetcher: Fetch, url: string, init: RequestInit, kind: 'tokens' | 'orders'): Promise<any> {
-  let response: Response;
+async function fetchTesla(fetcher: Fetch, url: string, init: RequestInit, timeoutMs = 15000): Promise<Response> {
   try {
-    response = await fetcher(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(15000) });
-  } catch { throw upstreamError(502, kind); }
+    return await fetcher(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(timeoutMs) });
+  } catch { throw upstreamError(502, 'orders'); }
+}
+
+async function readTeslaJson(response: Response, kind: 'tokens' | 'orders'): Promise<any> {
   if (!response.ok) throw upstreamError(response.status, kind);
   try { return await response.json(); } catch { throw upstreamError(502, kind); }
+}
+
+async function requestTesla(fetcher: Fetch, url: string, init: RequestInit, kind: 'tokens' | 'orders'): Promise<any> {
+  return readTeslaJson(await fetchTesla(fetcher, url, init), kind);
+}
+
+function registrationError(): HttpError {
+  return new HttpError(
+    502,
+    'registration_failed',
+    'Tesla application registration could not be completed. Check the deployed public key, Tesla application domain, credentials, and Fleet API region, then refresh your orders.',
+  );
+}
+
+function publicKeyBytes(pem: string): Buffer {
+  if (Buffer.byteLength(pem) > MAX_PUBLIC_KEY_BYTES
+    || !/^\s*-----BEGIN PUBLIC KEY-----\r?\n[A-Za-z0-9+/=\r\n]+\r?\n-----END PUBLIC KEY-----\s*$/.test(pem)) {
+    throw registrationError();
+  }
+  const key = createPublicKey(pem);
+  if (key.asymmetricKeyType !== 'ec' || key.asymmetricKeyDetails?.namedCurve !== 'prime256v1') {
+    throw registrationError();
+  }
+  return key.export({ type: 'spki', format: 'der' });
+}
+
+async function readHostedPublicKey(response: Response): Promise<string> {
+  if (response.status !== 200 || Number(response.headers.get('content-length')) > MAX_PUBLIC_KEY_BYTES || !response.body) {
+    throw registrationError();
+  }
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let length = 0;
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      length += value.byteLength;
+      if (length > MAX_PUBLIC_KEY_BYTES) {
+        await reader.cancel();
+        throw registrationError();
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+async function registerApplication(config: TeslaConfig, fetcher: Fetch, loadPublicKey: PublicKeyLoader): Promise<void> {
+  try {
+    const callback = new URL(config.redirectUri);
+    if (callback.protocol !== 'https:' || callback.port) throw registrationError();
+    const expectedKey = publicKeyBytes(await loadPublicKey());
+    const jwk = createPublicKey({ key: expectedKey, type: 'spki', format: 'der' }).export({ format: 'jwk' });
+    const expectedPoint = '04' + Buffer.from(jwk.x!, 'base64url').toString('hex') + Buffer.from(jwk.y!, 'base64url').toString('hex');
+    const hostedKey = await fetchTesla(fetcher, config.origin + PUBLIC_KEY_PATH, { method: 'GET' }, 8000);
+    if (!publicKeyBytes(await readHostedPublicKey(hostedKey)).equals(expectedKey)) throw registrationError();
+
+    const partnerResponse = await fetchTesla(fetcher, TOKEN_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'client_credentials', client_id: config.clientId,
+        client_secret: config.clientSecret, audience: config.audience,
+      }),
+    }, 8000);
+    if (partnerResponse.status !== 200) throw registrationError();
+    const partnerData = await partnerResponse.json();
+    const partnerToken = partnerData?.access_token;
+    if (typeof partnerToken !== 'string' || !partnerToken || partnerToken.length > 16384
+      || /[\x00-\x20\x7f]/.test(partnerToken)) throw registrationError();
+
+    const registrationResponse = await fetchTesla(fetcher, config.audience + '/api/1/partner_accounts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${partnerToken}` },
+      body: JSON.stringify({ domain: callback.hostname }),
+    }, 8000);
+    if (registrationResponse.status !== 200) throw registrationError();
+    const registrationData = await registrationResponse.json();
+    const account = registrationData?.response;
+    if (registrationData?.error || !account || typeof account !== 'object' || Array.isArray(account)
+      || account.domain !== callback.hostname || account.client_id !== config.clientId
+      || typeof account.public_key !== 'string' || account.public_key.toLowerCase() !== expectedPoint) throw registrationError();
+  } catch {
+    // Registration failures must not become 401 responses that discard the user's valid session.
+    throw registrationError();
+  }
 }
 
 function tokenResponse(data: any, scope: string): Record<string, unknown> {
@@ -144,7 +243,23 @@ function tokenResponse(data: any, scope: string): Record<string, unknown> {
   };
 }
 
-export function createAuthHandler(env: Environment = process.env, fetcher: Fetch = fetch) {
+export function createAuthHandler(
+  env: Environment = process.env,
+  fetcher: Fetch = fetch,
+  loadPublicKey: PublicKeyLoader = () => readFile(resolve('public' + PUBLIC_KEY_PATH), 'utf8'),
+) {
+  const registrations = new Map<string, Promise<void>>();
+  const ensureRegistration = async (config: TeslaConfig): Promise<void> => {
+    const key = JSON.stringify([config.clientId, config.clientSecret, config.origin, config.audience]);
+    let pending = registrations.get(key);
+    if (!pending) {
+      pending = registerApplication(config, fetcher, loadPublicKey);
+      registrations.set(key, pending);
+    }
+    try { await pending; } finally {
+      if (registrations.get(key) === pending) registrations.delete(key);
+    }
+  };
   return async (req: ApiRequest, res: ServerResponse): Promise<void> => {
     try {
       if (req.method !== 'GET' && req.method !== 'POST') {
@@ -194,9 +309,21 @@ export function createAuthHandler(env: Environment = process.env, fetcher: Fetch
       if (body.action === 'orders') {
         allowFields(body, ['action', 'accessToken']);
         const accessToken = textField(body, 'accessToken');
-        const data = await requestTesla(fetcher, `${config.audience}/api/1/users/orders`, {
+        const url = `${config.audience}/api/1/users/orders`;
+        const init = {
           method: 'GET', headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' },
-        }, 'orders');
+        };
+        let response = await fetchTesla(fetcher, url, init);
+        if (response.status === 412) {
+          await response.body?.cancel();
+          await ensureRegistration(config);
+          response = await fetchTesla(fetcher, url, init);
+          if (response.status === 412) {
+            await response.body?.cancel();
+            throw registrationError();
+          }
+        }
+        const data = await readTeslaJson(response, 'orders');
         if (!data || !Array.isArray(data.response)) throw upstreamError(502, 'orders');
         json(res, 200, { response: data.response });
         return;

@@ -154,3 +154,24 @@ test('rejected refresh token is a terminal session error and is not cached', asy
     assert.equal(calls, 2);
   } finally { globalThis.fetch = originalFetch; }
 });
+
+test('registration and region failures are actionable without ending the user session', async () => {
+  const originalFetch = globalThis.fetch;
+  try {
+    for (const [status, code, pattern] of [
+      [502, 'registration_failed', /finish registering this application/],
+      [421, 'incorrect_region', /different region/],
+      [402, 'payment_required', /billing update/],
+      [429, 'rate_limited', /temporarily limiting/],
+    ] as const) {
+      globalThis.fetch = async () => Response.json({ error: code, error_description: 'provider-private-data' }, { status });
+      await assert.rejects(getAllOrderData('access'), error => {
+        assert.ok(error instanceof Error);
+        assert.match(error.message, pattern);
+        assert.ok(!(error instanceof SessionRejectedError));
+        assert.doesNotMatch(error.message, /provider-private-data/);
+        return true;
+      });
+    }
+  } finally { globalThis.fetch = originalFetch; }
+});
