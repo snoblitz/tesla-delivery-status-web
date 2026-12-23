@@ -152,12 +152,12 @@ const OrderStatusBadge: React.FC<{ status: string }> = ({ status }) => {
 
 
 const OrderCard: React.FC<OrderCardProps> = ({ combinedOrder, diff, hasNewChanges }) => {
-  const [isExpanded, setIsExpanded] = useState(false);
+  const [isExpanded, setIsExpanded] = useState(Boolean(combinedOrder.detailsUnavailable));
   const [activeView, setActiveView] = useState<'details' | 'checklist' | 'tasks' | 'json'>('details');
   const [isHistoryModalOpen, setIsHistoryModalOpen] = useState(false);
   const [isAppointmentModalOpen, setIsAppointmentModalOpen] = useState(false);
   
-  const { order, details } = combinedOrder;
+  const { order, details, detailsUnavailable } = combinedOrder;
   const schedulingTask = details?.tasks?.scheduling;
 
   const handleViewAppointment = () => {
@@ -313,9 +313,15 @@ const OrderCard: React.FC<OrderCardProps> = ({ combinedOrder, diff, hasNewChange
           </div>
         </header>
 
-        <div className="border-b border-gray-200 dark:border-tesla-gray-700/50">
-          <OrderTimeline combinedOrder={combinedOrder} />
-        </div>
+        {detailsUnavailable ? (
+          <p className="px-5 py-4 text-sm text-gray-600 dark:text-tesla-gray-300 border-b border-gray-200 dark:border-tesla-gray-700/50">
+            This view shows your order summary. Delivery dates, appointments, and preparation tasks are available in the Tesla app.
+          </p>
+        ) : (
+          <div className="border-b border-gray-200 dark:border-tesla-gray-700/50">
+            <OrderTimeline combinedOrder={combinedOrder} />
+          </div>
+        )}
 
         {/* --- Countdown Timer --- */}
         {schedulingTask?.apptDateTimeAddressStr && (
@@ -327,7 +333,7 @@ const OrderCard: React.FC<OrderCardProps> = ({ combinedOrder, diff, hasNewChange
         {/* --- View Switcher --- */}
         <div className="flex border-b border-gray-200 dark:border-tesla-gray-700/50 overflow-x-auto [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]" role="tablist">
           <TabButton view="details" label="Order Details" icon={<CarIcon className="w-5 h-5" />} />
-          <TabButton view="tasks" label="App Tasks" icon={<TasksIcon className="w-5 h-5" />} />
+          {!detailsUnavailable && <TabButton view="tasks" label="App Tasks" icon={<TasksIcon className="w-5 h-5" />} />}
           <TabButton view="checklist" label="Delivery Checklist" icon={<ChecklistIcon className="w-5 h-5" />} />
           <TabButton view="json" label="Full JSON" icon={<JsonIcon className="w-5 h-5" />} />
         </div>
@@ -360,6 +366,7 @@ const OrderCard: React.FC<OrderCardProps> = ({ combinedOrder, diff, hasNewChange
                       );
                   })()}
 
+                  {!detailsUnavailable && <>
                   <DetailItem icon={<LicensePlateIcon />} label="License Plate" value={licensePlate.value} diffValue={licensePlate.diffValue} tooltipText="The official license plate number assigned to your vehicle." />
                   <DetailItem icon={<ETAIcon />} label="ETA to Delivery Center" value={eta.value} diffValue={eta.diffValue} tooltipText="Estimated Time of Arrival of your vehicle at the designated delivery center. This is not your delivery date." />
 
@@ -376,16 +383,18 @@ const OrderCard: React.FC<OrderCardProps> = ({ combinedOrder, diff, hasNewChange
                   <DetailItem icon={<GaugeIcon />} label="Odometer" value={odometer.value} diffValue={odometer.diffValue} tooltipText="The vehicle's mileage at the time of the last data sync. It's normal for new cars to have a few miles from factory testing and transport." />
                   <DetailItem icon={<CalendarIcon />} label="Order Booked Date" value={orderBookedDate.value} diffValue={orderBookedDate.diffValue} tooltipText="The date your order was officially confirmed and placed in the production queue." />
                   
+                  </>}
                   {order.isB2b && <div className="md:col-span-2"><DetailItem icon={<CompanyIcon />} label="Company" value={companyName.value} diffValue={companyName.diffValue} tooltipText="The company name associated with the order, typically for business or fleet purchases." /></div>}
               </div>
 
-              <DeliveryGates gates={details?.tasks?.deliveryAcceptance?.gates} />
-
-              <TradeInDetails tradeInData={details?.tasks?.tradeIn} />
+              {!detailsUnavailable && <>
+                <DeliveryGates gates={details?.tasks?.deliveryAcceptance?.gates} />
+                <TradeInDetails tradeInData={details?.tasks?.tradeIn} />
+              </>}
               
               <div className={`transition-all duration-500 ease-in-out overflow-hidden ${isExpanded ? 'max-h-screen mt-4 pt-4 border-t border-gray-200 dark:border-tesla-gray-700/50' : 'max-h-0'}`}>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-1">
-                      <DetailItem icon={<CalendarIcon />} label="Reservation Date" value={reservationDate.value} diffValue={reservationDate.diffValue} tooltipText="The date you initially placed your reservation or pre-order." />
+                      {!detailsUnavailable && <DetailItem icon={<CalendarIcon />} label="Reservation Date" value={reservationDate.value} diffValue={reservationDate.diffValue} tooltipText="The date you initially placed your reservation or pre-order." />}
                       <div className={`md:col-span-2 flex items-start space-x-3 p-3 rounded-lg ${mktOptions.diffValue ? 'bg-yellow-500/10 ring-1 ring-inset ring-yellow-500/20' : ''}`}>
                           <div className="flex-shrink-0 h-6 w-6 text-gray-400 dark:text-tesla-gray-400 pt-0.5"><OptionsIcon /></div>
                           <div className="w-full overflow-hidden">

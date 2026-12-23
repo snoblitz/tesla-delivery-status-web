@@ -105,7 +105,9 @@ const HistoryModal: React.FC<HistoryModalProps> = ({ isOpen, onClose, orderRefer
         );
       }
       
-      const diffs = compareObjects(previousSnapshot.data, snapshot.data);
+      const diffs = snapshot.data.detailsUnavailable
+        ? compareObjects({ order: previousSnapshot.data.order }, { order: snapshot.data.order })
+        : compareObjects(previousSnapshot.data, snapshot.data);
       const allDiffs = Object.entries(diffs);
       
       // If there are no changes, don't render an entry for this snapshot.

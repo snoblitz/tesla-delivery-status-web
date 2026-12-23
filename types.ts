@@ -3,6 +3,8 @@ export interface TeslaTokens {
   access_token: string;
   refresh_token: string;
   expires_in: number;
+  /** Absolute expiration time in milliseconds, calculated from expires_in. */
+  expires_at: number;
   scope: string;
   token_type: string;
 }
@@ -46,6 +48,7 @@ export interface OrderDetails {
 export interface CombinedOrder {
   order: TeslaOrder;
   details: OrderDetails;
+  detailsUnavailable?: boolean;
 }
 
 export type OrderDiff = {
