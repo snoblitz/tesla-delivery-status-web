@@ -33,7 +33,6 @@ import {
   Github,
   ChevronLeft,
   ChevronRight,
-  Coffee,
   Info,
   RotateCcw,
   Map,
@@ -108,9 +107,6 @@ export const CopyIcon = Copy;
 
 // Icon for Github link
 export const GithubIcon = Github;
-
-// Icon for donation link
-export const CoffeeIcon = Coffee;
 
 // Icon for tooltips
 export const InfoIcon = Info;
