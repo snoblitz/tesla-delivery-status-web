@@ -34,6 +34,18 @@ async function request(body?: Record<string, string>): Promise<unknown> {
   if (response.status === 401) throw new TokenExpiredError();
   if (response.status === 403) throw new SessionRejectedError();
   if (!response.ok) {
+    if (data?.error === 'payment_required') {
+      throw new Error('Tesla requires a billing update for this application. The site owner should check Billing and Usage in the Tesla developer dashboard.');
+    }
+    if (data?.error === 'rate_limited') {
+      throw new Error('Tesla is temporarily limiting requests. Please wait before refreshing your orders again.');
+    }
+    if (data?.error === 'registration_failed') {
+      throw new Error('Tesla could not finish registering this application. The site owner should check the application settings and deployed public key, then refresh orders to try again.');
+    }
+    if (data?.error === 'incorrect_region') {
+      throw new Error('This Tesla account belongs to a different region. The site owner needs to update the Fleet API region setting.');
+    }
     if (response.status === 503) {
       throw new Error('Tesla sign-in is not configured yet. The site owner needs to finish the Tesla developer app setup.');
     }

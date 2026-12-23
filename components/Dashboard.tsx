@@ -119,7 +119,7 @@ const Dashboard: React.FC<DashboardProps> = ({ tokens, onLogout, handleRefreshAn
 
     } catch (err) {
       console.error('Failed to fetch orders:', err);
-      setError('Could not retrieve order information. Please check your connection and try again.');
+      setError(err instanceof Error ? err.message : 'Could not retrieve order information. Please check your connection and try again.');
     } finally {
       setLoading(false);
     }

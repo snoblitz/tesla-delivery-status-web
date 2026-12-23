@@ -43,18 +43,24 @@ This repository is configured for `https://tesla-delivery-status-web.vercel.app`
 
    A public key is included in this checkout. Its matching private key was generated locally at `.keys/tesla-private-key.pem` and is excluded from Git. Securely back up that file from the original workspace. It is not needed by the read-only login/order code and must never be put in `public/` or committed. If this is a new installation and you need a different pair, deliberately replace the existing public key with your own pair **before** first registration. `npm run tesla:keys` generates a pair only when neither file exists; it refuses to overwrite either key. Do not rotate a registered application's key casually.
 
-4. Register the deployed domain with Fleet API. On a trusted machine with Node.js 22+:
+4. Open the production website and select **Sign In with Tesla**. Tesla asks for consent and returns to `/auth/callback`. Grant Vehicle Information so orders can load.
 
-   ```sh
-   npm ci
-   cp .env.example .env.local
-   # Edit .env.local with the same real server variables from step 2.
-   npm run tesla:register
-   ```
+   If Tesla responds that this application is not registered in the configured region (HTTP 412), the Vercel function checks the hosted public key, obtains a partner token using its server-only credentials, registers the configured domain, and retries loading orders once. Credentials stay in Vercel. Registration failures are shown on the dashboard; they do not discard the signed-in session. A wrong-region response (HTTP 421) requires correcting the region variable and redeploying.
 
-   This script checks that the deployed public key matches this checkout, obtains a partner token, and calls `/api/1/partner_accounts` with `{"domain":"tesla-delivery-status-web.vercel.app"}`. It does not print tokens or secrets. Registration is an account change; run it only for your own application. Keep the public key hosted after registration.
+   The first successful sign-in/order load is the live verification step. A successful build or configuration check alone cannot confirm the Tesla credentials, account approval, or registration.
 
-5. Open the production website and select **Sign In with Tesla**. Tesla asks for consent and returns to `/auth/callback`. The app validates the state and exchanges the code through its own Vercel function. Grant Vehicle Information so orders can load.
+### Optional manual registration
+
+Automatic registration is normally sufficient. To register explicitly from a trusted machine with Node.js 22+:
+
+```sh
+npm ci
+cp .env.example .env.local
+# Edit .env.local with the same real server variables from step 2.
+npm run tesla:register
+```
+
+The script checks the deployed key before obtaining a partner token and calling `/api/1/partner_accounts`. It does not print tokens or secrets. Keep the public key hosted after registration.
 
 For Europe/Middle East/Africa, use `https://fleet-api.prd.eu.vn.cloud.tesla.com` and register in that region too. China requires a separate regional integration and is not implemented here. Random Vercel preview URLs are not registered callback URLs; testing a preview requires its own exact registered origin/callback and matching environment variables. Do not point a preview at the production callback.
 
@@ -69,7 +75,7 @@ npm run build
 
 `npm run dev` starts the Vite UI only. For `/api/auth` locally, use `npx vercel dev --listen 3000` from a linked Vercel project, with server variables in `.env.local`. The backend permits HTTP only on loopback hosts for local development; Tesla must also accept and have registered that exact callback. If it does not, use a stable HTTPS development deployment. The frontend refuses a callback on a different origin.
 
-Tests mock Tesla responses. They cover callback state/expiry/replay handling, session refresh, server-side exchange parameters, origin/destination restrictions, and registration prerequisites. They do not establish that a real Tesla account is approved or that a live login succeeds; complete step 5 after deployment.
+Tests mock Tesla responses. They cover callback state/expiry/replay handling, session refresh, server-side exchange parameters, origin/destination restrictions, registration prerequisites, and the one-retry registration recovery path. They do not establish that a real Tesla account is approved or that a live login succeeds; complete step 4 after deployment.
 
 ## Data and session behavior
 
